@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       relay_host:
-        description: "Alamat Worker, contoh: r.namakamu.workers.dev"
+        description: "Alamat Worker, contoh: r.xenatools-web.my.id"
         required: true
       version:
         description: "Versi Rustudio"
