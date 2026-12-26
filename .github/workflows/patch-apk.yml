@@ -1,0 +1,55 @@
+name: Patch APK
+on:
+  workflow_dispatch:
+    inputs:
+      relay_host:
+        description: "Alamat Worker, contoh: r.namakamu.workers.dev"
+        required: true
+      version:
+        description: "Versi Rustudio"
+        required: true
+        default: "0.11.4"
+      abi:
+        description: "Jenis HP"
+        type: choice
+        options: [arm64-v8a, armeabi-v7a]
+        default: arm64-v8a
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ inputs.relay_host }}
+      VERSION: ${{ inputs.version }}
+      ABI: ${{ inputs.abi }}
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unduh APK resmi
+        run: |
+          curl -fL -o official.apk "https://github.com/rustudio-org/rustudio/releases/download/v${VERSION}/rustudio-${VERSION}-${ABI}.apk"
+      - name: Patch, align, tanda tangani
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          python3 scripts/patch_apk.py official.apk patched.apk "$HOST"
+          "$BT/zipalign" -f -P 16 4 patched.apk aligned.apk
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > key.keystore
+          else
+            echo "::warning::Kunci sekali pakai. Update berikutnya harus uninstall dulu (lihat README)."
+            export KEYSTORE_PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore key.keystore -alias key -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" -dname "CN=rustudio-relay"
+          fi
+          OUT="rustudio-${VERSION}-${ABI}-myrelay.apk"
+          "$BT/apksigner" sign --ks key.keystore --ks-pass env:KEYSTORE_PASS --out "$OUT" aligned.apk
+          "$BT/apksigner" verify "$OUT"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+      - name: Simpan ke Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-${VERSION}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$OUT" --title "Rustudio ${VERSION} (relay sendiri)" --notes "APK Rustudio ${VERSION} yang dimodifikasi: hanya alamat relay MCP diganti menjadi ${HOST}, lalu ditandatangani ulang. Bukan rilis resmi. Lisensi GPL-3.0, sumber: https://github.com/rustudio-org/rustudio/tree/v${VERSION} ; script modifikasi: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
