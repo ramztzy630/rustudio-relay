@@ -12,7 +12,7 @@ const registered = new Promise((ok) => {
   app.onmessage = (e) => {
     const m = JSON.parse(e.data);
     seen.push(m.type);
-    if (m.type === "registered") ok();
+    if (m.type === "registered") ok(m.mcp_url);
     if (m.type === "auth_request") app.send(JSON.stringify({ type: "auth_decision", auth_id: m.auth_id, approved: true }));
     if (m.type === "request") {
       app.send(JSON.stringify({
@@ -23,7 +23,9 @@ const registered = new Promise((ok) => {
     }
   };
 });
-await registered;
+const mcpUrl = await registered;
+assert.equal(new URL(mcpUrl).host, new URL(base).host);
+assert.ok(mcpUrl.endsWith(`/__mcp/${sid}`));
 
 const mcp = `${base}/__mcp/${sid}`;
 const post = (auth, method, accept = "application/json") =>

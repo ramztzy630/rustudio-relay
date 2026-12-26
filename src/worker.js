@@ -68,6 +68,8 @@ export class Relay extends DurableObject {
     if (req.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const [client, server] = Object.values(new WebSocketPair());
       this.ctx.acceptWebSocket(server);
+      // Alamat yang dipakai aplikasi = alamat publik relay (workers.dev atau domain sendiri).
+      server.serializeAttachment({ origin: `https://${url.host}` });
       return new Response(null, { status: 101, webSocket: client });
     }
     if (req.method === "OPTIONS") return empty(204);
@@ -132,10 +134,10 @@ export class Relay extends DurableObject {
     for (const other of this.ctx.getWebSockets()) {
       if (other !== ws && other.deserializeAttachment()?.sid === sid) other.close(1000, "Replaced by newer connection");
     }
-    ws.serializeAttachment({ sid, origin: this.env.PUBLIC_ORIGIN || null });
+    const { origin } = ws.deserializeAttachment();
+    ws.serializeAttachment({ sid, origin });
     await this.db.put(`s:${sid}`, { token, requireToken: msg.require_token !== false });
-    const origin = this.env.PUBLIC_ORIGIN || (await this.db.get("origin"));
-    ws.send(JSON.stringify({ type: "registered", session: sid, ...(origin && { mcp_url: `${origin}/__mcp/${sid}` }) }));
+    ws.send(JSON.stringify({ type: "registered", session: sid, mcp_url: `${origin}/__mcp/${sid}` }));
     await this.sendClients(ws, sid);
   }
 
@@ -335,7 +337,6 @@ ${a.sid ? "" : '<p>Session ID atau URL endpoint<br><input name="session_id" requ
   // ---- Endpoint MCP (Streamable HTTP) ----
 
   async mcp(req, url, sid) {
-    await this.db.put("origin", url.origin);
     const session = await this.db.get(`s:${sid}`);
     const given = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
     let who = null;
